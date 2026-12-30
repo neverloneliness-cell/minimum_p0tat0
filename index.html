@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>極簡番茄鐘 | Minimalist Pomodoro</title>
+  <style>
+    :root {
+      --bg-page: #f8fafc;
+      --bg-card: #ffffff;
+      --bg-subtle: #f1f5f9;
+      --border-color: #e2e8f0;
+      --text-primary: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+
+      /* Theme Accent: Focus (專注模式主色) vs Break (休息模式主色) */
+      --accent: #e11d48;
+      --accent-hover: #be123c;
+      --accent-soft: #fff1f2;
+      --accent-border: #fecdd3;
+
+      --shadow-card: 0 10px 25px -5px rgba(15, 23, 42, 0.08), 0 4px 10px -6px rgba(15, 23, 42, 0.04);
+      --radius-lg: 20px;
+      --radius-md: 12px;
+      --radius-pill: 9999px;
+    }
+
+    body[data-mode="break"] {
+      --accent: #0d9488;
+      --accent-hover: #0f766e;
+      --accent-soft: #f0fdfa;
+      --accent-border: #99f6e4;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      background-color: var(--bg-page);
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      overflow-x: hidden;
+    }
+
+    /* Single-screen centered layout using 100dvh to avoid mobile viewport scroll */
+    /* 使用 100dvh 確保手機直向單屏完整呈現，不產生上下捲軸 */
+    .app-shell {
+      min-height: 100vh;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .pomodoro-card {
+      width: 100%;
+      max-width: 460px;
+      background-color: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-card);
+      padding: clamp(20px, 4vw, 32px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: clamp(16px, 3vh, 24px);
+    }
+
+    /* Top Header & Sound Toggle (頂部標題與靜音開關) */
+    .card-header {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .app-title {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 700;
+      color: var(--text-secondary);
+      letter-spacing: 0.01em;
+    }
+
+    .btn-mute {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 40px;
+      padding: 6px 12px;
+      font-size: 0.8125rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      background-color: var(--bg-subtle);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-pill);
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .btn-mute:hover {
+      background-color: var(--border-color);
+      color: var(--text-primary);
+    }
+
+    .btn-mute[aria-pressed="true"] {
+      background-color: #fef2f2;
+      color: #b91c1c;
+      border-color: #fecaca;
+    }
+
+    /* Mode Switcher (F1 模式切換：專注 25 分 / 短休息 5 分) */
+    .mode-switcher {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      padding: 4px;
+      background-color: var(--bg-subtle);
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-color);
+    }
+
+    .mode-btn {
+      min-height: 44px;
+      padding: 8px 12px;
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      background-color: transparent;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .mode-btn[aria-selected="true"] {
+      background-color: var(--bg-card);
+      color: var(--accent);
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
+    }
+
+    /* Completion Visual Banner (F3 到期視覺提醒橫幅) */
+    .alert-banner {
+      width: 100%;
+      padding: 10px 14px;
+      border-radius: var(--radius-md);
+      background-color: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      color: var(--accent);
+      font-size: 0.875rem;
+      font-weight: 700;
+      text-align: center;
+      animation: fadeIn 0.25s ease;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(-4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Timer Display (F1 大字體倒數顯示 MM:SS) */
+    .timer-display-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 8px 0;
+    }
+
+    .timer-status-label {
+      font-size: 0.8125rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .timer-digits {
+      margin: 0;
+      font-size: clamp(4.25rem, 18vw, 5.75rem);
+      font-weight: 800;
+      line-height: 1.05;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+      font-variant-numeric: tabular-nums;
+      user-select: none;
+    }
+
+    /* Primary Controls (F2 控制按鈕：觸控友善 >= 48px 高度) */
+    .controls-row {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      gap: 12px;
+    }
+
+    .btn-control {
+      min-height: 52px;
+      padding: 12px 16px;
+      font-size: 1rem;
+      font-weight: 700;
+      border-radius: var(--radius-md);
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: background-color 0.15s ease, transform 0.08s ease, border-color 0.15s ease;
+    }
+
+    .btn-control:active {
+      transform: scale(0.98);
+    }
+
+    .btn-start-pause {
+      background-color: var(--accent);
+      color: #ffffff;
+    }
+
+    .btn-start-pause:hover {
+      background-color: var(--accent-hover);
+    }
+
+    .btn-reset {
+      background-color: var(--bg-subtle);
+      color: var(--text-primary);
+      border-color: var(--border-color);
+    }
+
+    .btn-reset:hover {
+      background-color: var(--border-color);
+    }
+
+    /* Session Counter Footer (F4 專注完成次數統計) */
+    .counter-footer {
+      width: 100%;
+      padding-top: 14px;
+      border-top: 1px solid var(--border-color);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.875rem;
+      color: var(--text-secondary);
+    }
+
+    .counter-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 32px;
+      padding: 3px 10px;
+      font-weight: 700;
+      color: var(--accent);
+      background-color: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      border-radius: var(--radius-pill);
+    }
+  </style>
+</head>
+<body data-mode="focus">
+  <main class="app-shell">
+    <section class="pomodoro-card" aria-label="極簡番茄鐘 (Minimalist Pomodoro)">
+      <!-- Header & Sound Mute Toggle (頁首與靜音開關) -->
+      <header class="card-header">
+        <h1 class="app-title">極簡番茄鐘 (Pomodoro)</h1>
+        <button
+          id="muteToggleBtn"
+          type="button"
+          class="btn-mute"
+          aria-pressed="false"
+        >
+          音效：開啟 (Unmuted)
+        </button>
+      </header>
+
+      <!-- F1: Mode Switcher (模式切換按鈕) -->
+      <div class="mode-switcher" role="tablist" aria-label="計時模式切換">
+        <button
+          id="modeFocusBtn"
+          type="button"
+          class="mode-btn"
+          role="tab"
+          aria-selected="true"
+          data-mode="focus"
+        >
+          專注 Focus (25:00)
+        </button>
+        <button
+          id="modeBreakBtn"
+          type="button"
+          class="mode-btn"
+          role="tab"
+          aria-selected="false"
+          data-mode="break"
+        >
+          休息 Break (05:00)
+        </button>
+      </div>
+
+      <!-- F3: Completion Alert Banner (到期視覺提示橫幅) -->
+      <div id="alertBanner" class="alert-banner hidden" role="status" aria-live="assertive"></div>
+
+      <!-- F1: Large Countdown Display (大字體倒數顯示) -->
+      <div class="timer-display-wrap">
+        <span id="statusLabel" class="timer-status-label">待命 (Idle)</span>
+        <p id="timerDigits" class="timer-digits" aria-live="off">25:00</p>
+      </div>
+
+      <!-- F2: Timer Controls (計時核心控制按鈕) -->
+      <div class="controls-row">
+        <button id="startPauseBtn" type="button" class="btn-control btn-start-pause">
+          開始 (Start)
+        </button>
+        <button id="resetBtn" type="button" class="btn-control btn-reset">
+          重置 (Reset)
+        </button>
+      </div>
+
+      <!-- F4: Completed Focus Session Counter (專注完成次數計數) -->
+      <footer class="counter-footer">
+        <span>今日已完成專注 (Focus Count)</span>
+        <span id="focusCountBadge" class="counter-badge" aria-live="polite">0</span>
+      </footer>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const BASE_TITLE = '極簡番茄鐘 | Minimalist Pomodoro';
+      const STORAGE_KEY = 'minimal_pomodoro_daily_focus_v1';
+
+      /**
+       * Mode Presets Schema (系統預設設定)
+       */
+      const MODE_PRESETS = {
+        focus: {
+          label: '專注 (Focus)',
+          durationSeconds: 1500
+        },
+        break: {
+          label: '休息 (Break)',
+          durationSeconds: 300
+        }
+      };
+
+      const STATUS_LABELS = {
+        idle: '待命 (Idle)',
+        running: '計時中 (Running)',
+        paused: '暫停中 (Paused)',
+        completed: '時間到 (Completed)'
+      };
+
+      /**
+       * Runtime State Schema (前端運行狀態模型)
+       * status: "idle" | "running" | "paused" | "completed"
+       */
+      const state = {
+        currentMode: 'focus',
+        status: 'idle',
+        remainingSeconds: MODE_PRESETS.focus.durationSeconds,
+        completedFocusCount: 0,
+        isMuted: false
+      };
+
+      let timerIntervalId = null;
+      let targetEndTimeMs = null;
+      let audioCtx = null;
+
+      // DOM Elements
+      const els = {
+        body: document.body,
+        muteToggleBtn: document.getElementById('muteToggleBtn'),
+        modeFocusBtn: document.getElementById('modeFocusBtn'),
+        modeBreakBtn: document.getElementById('modeBreakBtn'),
+        alertBanner: document.getElementById('alertBanner'),
+        statusLabel: document.getElementById('statusLabel'),
+        timerDigits: document.getElementById('timerDigits'),
+        startPauseBtn: document.getElementById('startPauseBtn'),
+        resetBtn: document.getElementById('resetBtn'),
+        focusCountBadge: document.getElementById('focusCountBadge')
+      };
+
+      /**
+       * Get today's local date key YYYY-MM-DD (取得本地今日日期字串)
+       */
+      function getTodayDateKey() {
+        const now = new Date();
+        const year = now.getFullYear();
+        const month = String(now.getMonth() + 1).padStart(2, '0');
+        const day = String(now.getDate()).padStart(2, '0');
+        return `${year}-${month}-${day}`;
+      }
+
+      /**
+       * Load today's completed focus count from localStorage (讀取當日完成次數)
+       */
+      function loadDailyFocusCount() {
+        try {
+          const raw = window.localStorage.getItem(STORAGE_KEY);
+          if (!raw) return 0;
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.date === getTodayDateKey() && Number.isInteger(parsed.count) && parsed.count >= 0) {
+            return parsed.count;
+          }
+          return 0;
+        } catch {
+          return 0;
+        }
+      }
+
+      /**
+       * Save today's completed focus count to localStorage (儲存當日完成次數)
+       */
+      function saveDailyFocusCount(count) {
+        try {
+          window.localStorage.setItem(
+            STORAGE_KEY,
+            JSON.stringify({ date: getTodayDateKey(), count: count })
+          );
+        } catch {
+          // Ignore storage errors in private browsing mode
+        }
+      }
+
+      /**
+       * Format seconds into MM:SS (格式化秒數為 MM:SS，絕不回傳負數)
+       */
+      function formatMMSS(totalSeconds) {
+        const safeSeconds = Math.max(0, Math.floor(totalSeconds));
+        const mins = String(Math.floor(safeSeconds / 60)).padStart(2, '0');
+        const secs = String(safeSeconds % 60).padStart(2, '0');
+        return `${mins}:${secs}`;
+      }
+
+      /**
+       * Unlock Web Audio API on user interaction to bypass mobile autoplay restrictions
+       * 利用使用者點擊互動提前解鎖手機與桌面瀏覽器音訊環境
+       */
+      function unlockAudioContext() {
+        try {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (!AudioContextClass) return;
+
+          if (!audioCtx) {
+            audioCtx = new AudioContextClass();
+          }
+
+          if (audioCtx.state === 'suspended') {
+            audioCtx.resume();
+          }
+
+          // Play a 1-sample silent buffer to satisfy iOS Safari hardware unlock
+          const buffer = audioCtx.createBuffer(1, 1, 22050);
+          const source = audioCtx.createBufferSource();
+          source.buffer = buffer;
+          source.connect(audioCtx.destination);
+          source.start(0);
+        } catch {
+          // Gracefully degrade if Web Audio is unavailable
+        }
+      }
+
+      /**
+       * Synthesize a clean dual-tone completion chime using native Web Audio API
+       * 使用瀏覽器原生 Web Audio API 合成雙音提示聲（無外部音檔風險）
+       */
+      function playCompletionChime() {
+        if (state.isMuted) return;
+
+        try {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (!AudioContextClass) return;
+
+          if (!audioCtx) {
+            audioCtx = new AudioContextClass();
+          }
+          if (audioCtx.state === 'suspended') {
+            audioCtx.resume();
+          }
+
+          const now = audioCtx.currentTime;
+          const notes = [
+            { freq: 587.33, start: 0, duration: 0.35 },    // D5
+            { freq: 880.00, start: 0.18, duration: 0.55 }  // A5
+          ];
+
+          notes.forEach((note) => {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(note.freq, now + note.start);
+
+            gain.gain.setValueAtTime(0.001, now + note.start);
+            gain.gain.exponentialRampToValueAtTime(0.28, now + note.start + 0.03);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + note.start + note.duration);
+
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+
+            osc.start(now + note.start);
+            osc.stop(now + note.start + note.duration);
+          });
+        } catch {
+          // Ignore audio playback errors
+        }
+      }
+
+      /**
+       * Clear active interval timer safely (安全清除計時器，防止 Timer Leak)
+       */
+      function clearActiveInterval() {
+        if (timerIntervalId !== null) {
+          window.clearInterval(timerIntervalId);
+          timerIntervalId = null;
+        }
+      }
+
+      /**
+       * Sync UI & Browser Tab Title with current runtime state (同步畫面與瀏覽器分頁標題)
+       */
+      function renderUI() {
+        const formattedTime = formatMMSS(state.remainingSeconds);
+        const modeLabel = MODE_PRESETS[state.currentMode].label;
+
+        // Body mode attribute for CSS theme switching
+        els.body.setAttribute('data-mode', state.currentMode);
+
+        // Mode switcher selection state
+        els.modeFocusBtn.setAttribute('aria-selected', String(state.currentMode === 'focus'));
+        els.modeBreakBtn.setAttribute('aria-selected', String(state.currentMode === 'break'));
+
+        // Digits and status label
+        els.timerDigits.textContent = formattedTime;
+        els.statusLabel.textContent = STATUS_LABELS[state.status];
+
+        // Start / Pause button copy
+        els.startPauseBtn.textContent = state.status === 'running'
+          ? '暫停 (Pause)'
+          : '開始 (Start)';
+
+        // Mute toggle copy
+        els.muteToggleBtn.setAttribute('aria-pressed', String(state.isMuted));
+        els.muteToggleBtn.textContent = state.isMuted
+          ? '音效：靜音 (Muted)'
+          : '音效：開啟 (Unmuted)';
+
+        // Completed focus counter
+        els.focusCountBadge.textContent = String(state.completedFocusCount);
+
+        // Completion visual alert banner
+        if (state.status === 'completed') {
+          els.alertBanner.textContent = state.currentMode === 'focus'
+            ? '專注時間到！已完成一顆番茄，請起身休息一下。'
+            : '短休息結束！準備好開始下一輪專注了。';
+          els.alertBanner.classList.remove('hidden');
+        } else {
+          els.alertBanner.classList.add('hidden');
+          els.alertBanner.textContent = '';
+        }
+
+        // Browser Tab Title sync (分頁標題即時同步)
+        if (state.status === 'running' || state.status === 'paused') {
+          document.title = `${formattedTime} - ${modeLabel} | 極簡番茄鐘`;
+        } else if (state.status === 'completed') {
+          document.title = `00:00 時間到！ - ${modeLabel}`;
+        } else {
+          document.title = BASE_TITLE;
+        }
+      }
+
+      /**
+       * Handle completion when timer hits 00:00 (倒數歸零處理，具冪等性防重複觸發)
+       */
+      function handleTimerComplete() {
+        if (state.status !== 'running') return;
+
+        clearActiveInterval();
+        targetEndTimeMs = null;
+        state.remainingSeconds = 0;
+        state.status = 'completed';
+
+        // F4: Increment counter ONLY when Focus mode completes naturally
+        if (state.currentMode === 'focus') {
+          state.completedFocusCount += 1;
+          saveDailyFocusCount(state.completedFocusCount);
+        }
+
+        renderUI();
+        playCompletionChime();
+      }
+
+      /**
+       * Tick based on Target Timestamp to prevent background tab throttling drift
+       * 依據目標結束時間戳計算剩餘秒數，防止背景分頁降頻導致時間變慢
+       */
+      function tick() {
+        if (state.status !== 'running' || targetEndTimeMs === null) return;
+
+        const diffMs = targetEndTimeMs - Date.now();
+        if (diffMs <= 0) {
+          handleTimerComplete();
+          return;
+        }
+
+        const nextRemaining = Math.ceil(diffMs / 1000);
+        if (nextRemaining !== state.remainingSeconds) {
+          state.remainingSeconds = nextRemaining;
+          renderUI();
+        }
+      }
+
+      /**
+       * Start or resume the timer (開始或繼續計時)
+       */
+      function startTimer() {
+        // Prevent duplicate intervals on rapid clicks (防止連點產生重疊計時器)
+        if (state.status === 'running') return;
+
+        // Unlock audio on user gesture (透過 Start 點擊解鎖音訊)
+        unlockAudioContext();
+
+        // If restarting from completed state, reset to mode preset first
+        if (state.status === 'completed' || state.remainingSeconds <= 0) {
+          state.remainingSeconds = MODE_PRESETS[state.currentMode].durationSeconds;
+        }
+
+        clearActiveInterval();
+        targetEndTimeMs = Date.now() + state.remainingSeconds * 1000;
+        state.status = 'running';
+        renderUI();
+
+        // Poll every 250ms for crisp UI second transitions
+        timerIntervalId = window.setInterval(tick, 250);
+      }
+
+      /**
+       * Pause the running timer (暫停計時)
+       */
+      function pauseTimer() {
+        if (state.status !== 'running') return;
+
+        tick();
+        if (state.status !== 'running') return;
+
+        clearActiveInterval();
+        targetEndTimeMs = null;
+        state.status = 'paused';
+        renderUI();
+      }
+
+      /**
+       * Reset current mode timer back to idle preset (重置當前模式計時器)
+       */
+      function resetTimer() {
+        clearActiveInterval();
+        targetEndTimeMs = null;
+        state.status = 'idle';
+        state.remainingSeconds = MODE_PRESETS[state.currentMode].durationSeconds;
+        renderUI();
+      }
+
+      /**
+       * Switch between Focus and Short Break modes (切換專注／短休息模式)
+       */
+      function switchMode(newMode) {
+        if (!MODE_PRESETS[newMode] || state.currentMode === newMode) return;
+
+        clearActiveInterval();
+        targetEndTimeMs = null;
+        state.currentMode = newMode;
+        state.status = 'idle';
+        state.remainingSeconds = MODE_PRESETS[newMode].durationSeconds;
+        renderUI();
+      }
+
+      /**
+       * Toggle mute state (切換靜音狀態)
+       */
+      function toggleMute() {
+        state.isMuted = !state.isMuted;
+        if (!state.isMuted) {
+          unlockAudioContext();
+        }
+        renderUI();
+      }
+
+      // Event Listeners (綁定使用者操作與分頁可見度事件)
+      els.modeFocusBtn.addEventListener('click', () => switchMode('focus'));
+      els.modeBreakBtn.addEventListener('click', () => switchMode('break'));
+
+      els.startPauseBtn.addEventListener('click', () => {
+        if (state.status === 'running') {
+          pauseTimer();
+        } else {
+          startTimer();
+        }
+      });
+
+      els.resetBtn.addEventListener('click', resetTimer);
+      els.muteToggleBtn.addEventListener('click', toggleMute);
+
+      // Immediately resync display when returning from background tab (切回分頁時立即校正)
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && state.status === 'running') {
+          tick();
+        }
+      });
+
+      // Initialize state on page load (初始化狀態)
+      state.completedFocusCount = loadDailyFocusCount();
+      renderUI();
+    })();
+  </script>
+</body>
+</html>
